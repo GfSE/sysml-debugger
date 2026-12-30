@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>SysML v2 debugger</title>
+<meta name="claude:search" content="A step debugger for SysML v2 models that runs in the browser. Open .sysml files, pick a use case, action or state machine, and step through its blocks. It computes values, checks requirements at every step and goes down into nested behavior. White page with black blocks and a red block for the current step.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0e0e0e);--ink:light-dark(#0a0a0a,#f4f4f4);--soft:light-dark(#595959,#ababab);--fill:light-dark(#ececec,#262626);--red:#e4002b;--rtext:light-dark(#c40025,#ff6b81)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Helvetica Neue",Arial,sans-serif;overflow-x:clip}
+h1,h2{font-stretch:112%;font-weight:800;line-height:1.1;margin:0}
+button,select{font:inherit;color:inherit;min-height:44px;border:1.5px solid var(--ink);background:var(--bg);border-radius:0;padding:8px 14px;cursor:pointer}
+button.go{background:var(--ink);color:var(--bg)}
+:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+code{font:13px/1.5 ui-monospace,Menlo,Consolas,monospace;overflow-wrap:anywhere}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+<style>
+#open{display:flex;flex-wrap:wrap;gap:8px}#hubform div{display:flex;gap:8px;margin-top:4px}#hubform input,.v input{font:inherit;color:inherit;background:var(--bg);border:1.5px solid var(--ink);border-radius:0;padding:8px 10px;min-height:44px;width:100%}#load{margin:0;font-size:15px}#load:empty{display:none}#load.bad{color:var(--rtext)}body.drop{outline:6px solid var(--red);outline-offset:-6px}
+header{border-top:8px solid var(--ink);padding:12px 16px;display:grid;gap:10px;max-width:1240px;margin:auto}
+h1{font-size:20px}select{width:100%;text-overflow:ellipsis}
+#path{display:flex;flex-wrap:wrap;gap:4px;align-items:center}#path button{border:0;padding:4px 0;min-height:44px;text-decoration:underline;text-underline-offset:4px}#path b{font-weight:800}
+@media(min-width:800px){header{grid-template-columns:260px 1fr;align-items:center}header>:nth-child(n+3){grid-column:2}}
+</style>
+<header><h1>SysML v2 debugger</h1><div id="open"><button id="files">Open files</button><button id="folder">Open folder</button><button id="hub">From GitHub</button></div><form id="hubform" hidden><label for="repo">Address of a public repository or folder</label><div><input id="repo" type="url" placeholder="https://github.com/owner/repository" autocomplete="off"><button class="go">Read</button></div></form><input type="file" id="f1" multiple hidden><input type="file" id="f2" webkitdirectory hidden><p id="load" role="status"></p><label><span hidden>Behavior</span><select id="pick" aria-label="Behavior to run"></select></label><nav id="path" aria-label="Where you are"></nav></header>
+<style>
+main{max-width:1240px;margin:auto;padding:0 16px 32px}
+#hint{margin:0 0 12px;padding:10px 12px;background:var(--fill);font-size:15px}#hint:empty{display:none}
+#map{position:relative}#map svg{position:absolute;inset:0;pointer-events:none}
+.n{position:absolute;display:flex;flex-direction:column;justify-content:center;text-align:center;padding:4px 8px;font-size:14px;line-height:1.2;overflow:hidden;min-height:0;border-color:var(--soft);transition:background .15s}
+.n span{overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.n small{font-size:13px}.n.done{background:var(--fill);border-color:var(--fill)}.n.wait{border-style:dashed}
+.n.active{background:var(--red);border-color:var(--red);color:#fff;font-weight:700}.n.sel{outline:3px solid var(--ink);outline-offset:2px}
+.n.c{border-radius:22px;color:var(--soft);font-size:13px}.n.c.active{color:#fff}
+.l{position:absolute;transform:translate(-50%,-50%);background:var(--bg);font-size:13px;line-height:1.1;color:var(--soft);padding:1px 4px;max-width:45%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+</style>
+<main><p id="hint"></p><div id="map"></div>
+<style>
+.v{display:grid;grid-template-columns:minmax(0,1fr) minmax(90px,38%);gap:8px;align-items:center;padding:4px 0;font-size:15px}.v label{overflow-wrap:anywhere}#checks{list-style:none;margin:0;padding:0;font-size:15px}#checks li{padding:8px 0;border-bottom:1px solid var(--fill)}#checks b{display:block}#checks .no b{color:var(--rtext)}#checks code{display:block}.quiet{font-size:15px;color:var(--soft);margin:4px 0}
+#tests{margin-top:28px}#tests h2{font-size:18px;border-top:4px solid var(--ink);padding-top:8px;margin-bottom:2px}#tlist{list-style:none;margin:0;padding:0}#tlist li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--fill);font-size:15px}#tlist b{display:block}#tlist .failed b{color:var(--rtext)}#tlist p{margin:0;color:var(--soft);overflow-wrap:anywhere}
+.more{display:grid;gap:24px;margin-top:28px}.more h2{font-size:18px;border-top:4px solid var(--ink);padding-top:8px;margin-bottom:6px}
+#log{margin:0;padding-left:28px;font-size:15px;color:var(--soft);max-height:320px;overflow:auto}#log li:last-child{color:var(--ink);font-weight:700}
+#probs{font-size:14px;color:var(--soft);padding-left:18px}
+@media(min-width:800px){.more{grid-template-columns:1fr 1fr 1fr}}
+</style>
+<section id="tests" hidden><h2>Tests in this model</h2><ul id="tlist"></ul></section>
+<div class="more"><section><h2>Values</h2><p class="quiet" id="vhint"></p><div id="vals"></div></section><section><h2>Requirements</h2><ul id="checks"></ul><p class="quiet" id="chint"></p></section><section><h2>Steps so far</h2><ol id="log"></ol><details id="pd"><summary>Parser messages</summary><ul id="probs"></ul></details></section></div>
+</main>
+<style>
+#bar{position:sticky;bottom:0;background:var(--bg);border-top:4px solid var(--red)}#bar>div{max-width:1240px;margin:auto;padding:10px 16px 12px}
+#live{font-size:15px;white-space:nowrap;overflow-x:auto;margin-bottom:4px;scrollbar-width:none}#live b{margin-right:12px;font-weight:700}#alarm{background:var(--red);color:#fff;padding:8px 10px;margin-bottom:8px;font-size:15px;font-weight:700}#alarm:empty{display:none}#log .bad{color:var(--rtext);font-weight:700}
+#now{font-size:22px;font-weight:800;font-stretch:112%;line-height:1.15;overflow-wrap:anywhere}#doc{margin:2px 0;font-size:15px;color:var(--soft);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+#src{display:block;color:var(--rtext);max-height:3em;overflow:hidden}
+#ask,#tools{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}#ask{max-height:156px;overflow:auto}#ask button{max-width:100%;overflow-wrap:anywhere;text-align:left}#tools button{border-color:var(--soft)}
+</style>
+<div id="bar"><div><div aria-live="polite" aria-atomic="true"><div id="alarm"></div><div id="now"></div><p id="doc"></p></div><div id="live" tabindex="0" aria-label="Current values"></div><code id="src"></code><div id="ask"></div><div id="tools"><button id="undo">Back</button><button id="out">Up</button><button id="run">Run</button><button id="again">Restart</button></div></div></div>
+<script src="src/reader.js"></script><script src="src/values.js"></script><script src="src/engine.js"></script><script src="src/tests.js"></script>
+<script>{
+const MODELS=[];
+const $=i=>document.getElementById(i),el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
+const short=q=>q.split('::').pop();
+let TEST=null,TM=null,D,B,M,name,S,view,sel,past=[],timer=null;
+const order=['use case','action','state'],titles={'use case':'use cases',action:'actions',state:'state machines'};
+const kind=b=>b.kind2||b.kind;
+
+function list(m,front){
+  const mi=MODELS.push(m)-1;let n=0;
+  const groups=order.map(k=>{
+    const bs=Object.values(m.behaviors).filter(b=>b.top&&kind(b)===k&&b.nodes.length>1);if(!bs.length)return null;
+    const g=el('optgroup');g.label=`${m.model}: ${titles[k]}`;n+=bs.length;
+    const twice=x=>bs.filter(y=>short(y.name)===short(x)).length>1;
+    bs.forEach(b=>{const o=el('option',null,twice(b.name)?b.name.split('::').slice(-2).join('.'):short(b.name));o.value=mi+'|'+b.name;g.append(o)});return g}).filter(Boolean);
+  front?$('pick').prepend(...groups):$('pick').append(...groups);return n}
+function start(v){const i=v.indexOf('|');M=MODELS[+v.slice(0,i)];B=M.behaviors;name=v.slice(i+1);TEST=null;TM=ModelTests.of(M);D=new Debugger(M).start(name);begun();results()}
+function begun(){S=D.S;view=S.root;past=[];sel=null;lastParent={};draw()}
+const keep=()=>{past.push(JSON.stringify([S,view]));if(past.length>200)past.shift()};
+const go=(n,i)=>{const at=D.step(view,n,i);if(at!=null&&S.frames[at])view=at};
+// ---- tests written in the model
+function results(){
+  const l=TM?TM.list():[];$('tests').hidden=!l.length;$('tlist').textContent='';
+  l.slice(0,60).forEach(t=>{let r;try{r=TM.run(t)}catch(e){r={verdict:'undecided',why:String(e.message||e)}}
+    const e=el('li',r.verdict),x=el('div'),b=el('button',null,'Show');x.append(el('b',null,`${{passed:'Passed',failed:'Failed',undecided:'Undecided'}[r.verdict]}: ${t.name}`),el('p',null,[t.doc,r.why].filter(Boolean).join(' ')));
+    b.setAttribute('aria-label','Show '+t.name);b.onclick=()=>showTest(t.q);e.append(x);if(TM.plan(t).runs.length)e.append(b);$('tlist').append(e)});
+}
+function showTest(q){
+  const t=TM?.list().find(t=>t.q===q||t.name===q);if(!t)return false;const p=TM.plan(t);if(!p.runs.length)return false;
+  stop();TEST=t;D=new ModelTests(M).D;D.start(p.runs[0],{given:p.given,test:{name:t.q,verify:p.verify}});begun();home();draw();scrollTo({top:$('path').offsetTop-12});return true}
+function act(f){stop();keep();f();home();draw();show()}
+function home(){while(!S.frames[view])view=lastParent[view]??S.root;const a=D.active(view);if(!a.length||S.over)return;if(!a.includes(sel))sel=a[0]}
+let lastParent={};
+function track(){for(const f of Object.values(S.frames))lastParent[f.id]=f.parent}
+
+function layout(b,W){
+  const flat=!b.edges.length,adj={},indeg={};b.nodes.forEach(n=>{adj[n.id]=[];indeg[n.id]=0});
+  b.edges.forEach((e,i)=>{adj[e.s].push(i);indeg[e.t]++});
+  const mark={},back=new Set(),post=[];
+  const dfs=n=>{mark[n]=1;for(const i of adj[n]){const t=b.edges[i].t;if(mark[t]===1)back.add(i);else if(!mark[t])dfs(t)}mark[n]=2;post.push(n)};
+  const first=b.kind==='state'?[b.initial??b.nodes[0].id]:b.nodes.filter(n=>!indeg[n.id]).map(n=>n.id);
+  [...first,...b.nodes.map(n=>n.id)].forEach(n=>mark[n]||dfs(n));
+  const lay={};post.reverse().forEach(n=>{lay[n]??=0;adj[n].forEach(i=>{if(!back.has(i)){const t=b.edges[i].t;lay[t]=Math.max(lay[t]??0,lay[n]+1)}})});
+  const rows=[];b.nodes.forEach(n=>(rows[flat?0:lay[n.id]]??=[]).push(n));
+  const far=()=>b.edges.filter(e=>e.s!==e.t&&pos[e.t]&&pos[e.t].r!==pos[e.s].r+1),gut=flat?0:Math.min(90,34+10*b.edges.length);
+  const w=W-gut,cols=Math.max(1,Math.min(5,Math.floor((w+12)/132))),pos={};let y=6,r=0;
+  rows.filter(Boolean).forEach((row,ri)=>{
+    row.sort((p,q)=>avg(p)-avg(q));
+    for(let i=0;i<row.length;i+=cols){
+      const part=row.slice(i,i+cols),c=part.length,cw=Math.min(230,(w-12*(cols-1))/(flat?cols:c)),tot=c*cw+12*(c-1),h=part.some(n=>big(n))?56:36;
+      const cw2=flat?cw:Math.min(cw,(w-12*(c-1))/c),x0=flat?0:(w-(c*cw2+12*(c-1)))/2;
+      part.forEach((n,j)=>{const nw=big(n)?cw2:Math.min(cw2,130),nh=big(n)?56:36;pos[n.id]={x:x0+j*(cw2+12)+(cw2-nw)/2,y:y+(h-nh)/2,w:nw,h:nh,r}});
+      y+=h+(flat?12:38);r++;
+    }});
+  function avg(n){const p=b.edges.filter(e=>e.t===n.id&&pos[e.s]).map(e=>pos[e.s].x);return p.length?p.reduce((a,c)=>a+c)/p.length:0}
+  return{pos,w,H:y-(flat?0:26),flat};
+}
+const big=n=>n.kind==='action'||n.kind==='state';
+const caption=n=>n.name||{decision:'decision',fork:'split',join:'join',merge:'merge'}[n.kind]||n.kind;
+
+function draw(){
+  track();
+  const fr=S.frames[view],b=B[fr.name],map=$('map'),W=map.clientWidth||340,{pos,w,H,flat}=layout(b,W);
+  map.textContent='';map.style.height=H+'px';
+  const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');svg.setAttribute('width',W);svg.setAttribute('height',H);
+  svg.innerHTML='<defs><marker id="a" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8z" fill="currentColor"/></marker></defs>';map.append(svg);
+  let lane=0;const long=b.edges.filter(e=>pos[e.t].r!==pos[e.s].r+1).length;
+  b.edges.forEach(e=>{
+    const p=pos[e.s],q=pos[e.t],path=document.createElementNS(ns,'path');let d;
+    if(q.r===p.r+1){const x=p.x+p.w/2,y=p.y+p.h,u=q.x+q.w/2,v=q.y,m=(y+v)/2;d=`M${x} ${y}C${x} ${m} ${u} ${m} ${u} ${v}`;
+      const twin=b.edges.filter(o=>o.s===e.s&&o.t===e.t),t=twin[0]===e&&twin.map(o=>o.trigger||o.guard).filter(Boolean).join(' or ');if(t){const l=el('div','l',t);const fan=b.edges.filter(o=>o.s===e.s&&pos[o.t].r===q.r).length>1;l.style.left=(fan?u:(x+u)/2)+'px';l.style.maxWidth=(fan?q.w+8:w*.8)+'px';l.style.top=m+'px';map.append(l)}}
+    else{const g=w+10+(W-w-16)*(++lane)/(long+1),y=p.y+p.h*.7,v=q.y+q.h*.3;
+      const blocked=k=>Object.values(pos).some(o=>o.r===k.r&&o.x>k.x),o=p.x+p.w/2+14,c=q.x+q.w/2-14;
+      d=(blocked(p)?`M${o} ${p.y+p.h}V${p.y+p.h+9}`:`M${p.x+p.w} ${y}`)+`H${g}`+(blocked(q)?`V${q.y-15}H${c}V${q.y}`:`V${v}H${q.x+q.w}`)}
+    path.setAttribute('d',d);path.setAttribute('fill','none');path.setAttribute('stroke','currentColor');path.setAttribute('stroke-width','1.5');path.setAttribute('marker-end','url(#a)');path.style.color='var(--soft)';svg.append(path)});
+  b.nodes.forEach(n=>{
+    const p=pos[n.id],st=fr.st[n.id]||'',x=el('button',`n ${big(n)?'':'c'} ${st} ${n.id===sel?'sel':''}`);
+    x.append(el('span',null,caption(n)));
+    const c=fr.cnt[n.id]||0,extra=[c>1?`×${c}`:'',n.into.length?'has steps inside':''].filter(Boolean).join(' · ');if(extra&&big(n))x.append(el('small',null,extra));
+    x.style.cssText=`left:${p.x}px;top:${p.y}px;width:${p.w}px;height:${p.h}px`;x.onclick=()=>{stop();sel=n.id;draw()};
+    if(st==='active')x.setAttribute('aria-current','step');map.append(x)});
+  const chain=[];for(let f=fr;f;f=S.frames[f.parent])chain.unshift(f);
+  $('path').textContent='';chain.forEach((f,i)=>{if(i)$('path').append('›');const last=i===chain.length-1,t=short(f.name),e=el(last?'b':'button',null,t);if(!last)e.onclick=()=>{stop();view=f.id;sel=null;home();draw()};$('path').append(e)});
+  $('hint').textContent=fr.stuck||(TEST&&fr.parent==null?`Test ${TEST.name}: ${TEST.doc||'runs with the start values of this test.'}`:flat&&b.nodes.length>1&&b.kind==='action'?'The model gives no order here, so all blocks are active at once. You choose which comes next.':'');
+  panel(fr,b);
+  $('log').textContent='';S.log.slice(-300).forEach((x,i,l)=>{const e=el('li',x.kind==='bad'?'bad':null,x.text+(x.clock?`  (${time(x.clock)})`:''));e.value=S.log.length-l.length+i+1;$('log').append(e)});$('log').scrollTop=1e6;
+  const fs=D.features(),known=fs.filter(x=>x.value!==undefined);
+  $('live').textContent='';known.slice(0,12).forEach(x=>{$('live').append(x.name+' ',el('b',null,Values.show(x.value)))});$('live').hidden=!known.length;
+  $('vals').textContent='';$('vhint').textContent=fs.length?'Change a value and go on. An empty field means the model gives none.':'This behavior reads and writes no values.';
+  fs.slice(0,60).forEach((x,i)=>{const w=el('div','v'),l=el('label',null,x.name),e=el('input');l.htmlFor=e.id='val'+i;e.value=x.value===undefined?'':Values.show(x.value);e.title=x.id;e.autocomplete='off';
+    e.onchange=()=>{const v=typed(e.value,x);if(v===null){e.setAttribute('aria-invalid','true');$('vhint').textContent='That is not a value. Try 12, 3.5 [V], true or a text in quotes.';return}stop();keep();D.setById(x.id,v);draw()};w.append(l,e);$('vals').append(w)});
+  const vs=D.verdicts(),bad=vs.filter(v=>v.ok===false),good=vs.filter(v=>v.ok===true),un=vs.length-bad.length-good.length;
+  $('checks').textContent='';[...bad,...good].slice(0,60).forEach(v=>{const e=el('li',v.ok?'':'no');e.append(el('b',null,`${v.ok?'Holds':'Violated'}: ${v.name}`),el('code',null,v.text));$('checks').append(e)});
+  $('chint').textContent=!vs.length?'The model has no satisfied requirement or asserted constraint with a condition here.':un?`${un} more cannot be decided: a value is missing or the expression is not supported.`:'';
+  $('alarm').textContent=bad.length?`Violated: ${bad.slice(0,3).map(v=>`${v.name} (${v.text})`).join(', ')}`:'';
+  $('pd').hidden=!M.problems.length;$('probs').textContent='';M.problems.forEach(p=>$('probs').append(el('li',null,p)));
+  $('undo').hidden=!past.length;$('again').hidden=!past.length;$('out').hidden=fr.parent==null;
+  $('run').hidden=S.over||!canRun();$('run').textContent=timer?'Pause':'Run';
+}
+function show(){const a=document.querySelector('.n.sel')||document.querySelector('.n.active');if(!a)return;
+  const r=a.getBoundingClientRect(),low=$('bar').getBoundingClientRect().top-70,calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
+  const by=r.bottom>low?r.bottom-low+40:r.top<20?r.top-90:0;if(by)scrollBy({top:by,behavior:calm?'auto':'smooth'})}
+function typed(s,x){s=s.trim();if(!s)return undefined;const old=x.value;let m=/^(-?[\d.]+)\s+([^\s[\]]+)$/.exec(s);if(m)s=`${m[1]} [${m[2]}]`;if(old?.e||/::/.test(s)||/^[A-Za-z_]\w*$/.test(s)&&!/^(true|false)$/.test(s)){const v=D.eval(s,x.id);return v===undefined?null:v}const v=Values.evaluate(s,()=>undefined);return v===undefined?null:v}
+const time=s=>s<120?`${+s.toFixed(1)} s`:s<7200?`${(s/60).toFixed(1)} min`:`${(s/3600).toFixed(1)} h`;
+function panel(fr,b){
+  const act_=D.active(view),n=b.nodes.find(n=>n.id===sel)||b.nodes.find(n=>n.id===act_[0]),on=n&&act_.includes(n.id),ask=$('ask');ask.textContent='';
+  if(S.over&&!(on&&b.kind==='state')&&sel==null||!n){$('now').textContent='Finished';$('doc').textContent=`${S.log.length} steps.`;$('src').textContent='';return}
+  $('now').textContent=S.over&&!on?`Finished. ${caption(n)}`:caption(n);
+  const say=(l,p)=>(l||[]).map(s=>p+(s.op==='set'?`${s.to} := ${s.expr}`:s.op==='send'?`send ${s.what}`:s.op==='if'?`if ${s.cond} …`:s.op==='run'?s.what:`${s.what||s.to} (not computed)`));const eff=[...say(n.run,''),...say(n.entry,'entry: '),...say(n.do,'do: '),...say(n.exit,'exit: ')].join('; ');
+  $('doc').textContent=[on?'':fr.st[n.id]==='wait'?'Waiting for another branch.':fr.st[n.id]==='done'?'Already done.':'Not reached yet.',n.doc,eff].filter(Boolean).join(' ');
+  $('src').textContent=n.file?`${n.file.split('/').pop()}:${n.line}  ${n.src}`:'';
+  if(!on)return;
+  const add=(t,f,go)=>{const x=el('button',go?'go':'',t);x.onclick=f;ask.append(x)},q=D.question(view,n.id);
+  const inner=(fr.inner||{})[n.id];
+  if(!inner)n.into.forEach(t=>add('Go inside'+(n.into.length>1?`: ${short(t)}`:''),()=>act(()=>{view=D.goInside(view,n.id,t);sel=null}),!q));
+  const sure=q&&(q.kind==='guard'?q.pick!=null:false),before=q&&b.kind==='action'&&n.kind==='action'&&!inner;
+  if(sure||before||!q&&b.kind==='action'){
+    add('Next step',()=>act(()=>{go(n.id);sel=null}),!n.into.length||inner);
+    if(sure&&!before)ask.append(el('span','quiet','The values decide: '+q.options.find(o=>o.i===q.pick).label));
+  }else if(q)q.options.forEach(o=>o.val===false?ask.append(el('span','quiet',`${o.label} is false`)):add(o.label,()=>act(()=>{go(n.id,o.i);sel=null}),true));
+  else if(!n.into.length)$('doc').textContent+=' No transition leaves this state.';
+}
+function canRun(){const a=D.active(view);return B[S.frames[view].name].kind==='action'&&a.some(free)}
+function stop(){clearTimeout(timer);timer=null}
+const free=n=>{const q=D.question(view,n);return !q||q.kind==='guard'&&q.pick!=null||q.kind==='guard'&&D.node(view,n).kind==='action'&&!S.frames[view].inner?.[n]};
+function run(){const a=S.frames[view]&&!S.over?D.active(view).find(free):null;if(a==null){stop();home();draw();return}
+  const v=view,n=S.log.length;go(a);sel=null;home();if(view!==v||S.over||S.news.length||!canRun()||S.log.length>5000){stop();draw();return}timer=setTimeout(run,700);draw();show()}
+$('run').onclick=()=>{if(timer){stop();draw()}else{keep();run()}};
+$('undo').onclick=()=>{stop();[S,view]=JSON.parse(past.pop());D.S=S;sel=null;home();draw();show()};
+$('again').onclick=()=>{stop();if(TEST)return showTest(TEST.q);start($('pick').value);home();draw();show()};
+$('out').onclick=()=>{stop();const f=S.frames[view];view=f.parent;sel=f.node;draw();show()};
+$('pick').onchange=e=>{stop();start(e.target.value);home();draw();scrollTo(0,0);try{localStorage.setItem('sysml-debugger',e.target.value)}catch{}};
+let lw=0;const ro=new ResizeObserver(()=>{const x=$('map').clientWidth;if(x!==lw){lw=x;if(S&&!document.activeElement?.closest('#vals'))draw()}});ro.observe($('map'));
+
+// ---- opening a model
+let worker=null,busy=false,want=null,skip=[];
+const say=(x,bad)=>{$('load').textContent=x;$('load').classList.toggle('bad',!!bad)};
+function read(name,files){
+  const n=Object.keys(files).length;if(!n)return say('No .sysml files found there.',true);if(busy)return;busy=true;
+  say(`${n} files. Loading OpenSysML …`);worker?.terminate();
+  try{worker=new Worker('src/worker.js')}catch(e){busy=false;return say('This page has to come from a web server, not from a file on disk. See the README.',true)}
+  const end=(x,bad)=>{busy=false;worker.terminate();worker=null;say(x,bad)};
+  worker.onerror=e=>end('OpenSysML did not start. '+(e.message||'If you opened this page from disk, serve it from a web server instead.'),true);
+  worker.onmessage=({data:d})=>{
+    if(d.load)say(`Loading OpenSysML: ${(d.load/1e6).toFixed(1)}${d.total?` of ${(d.total/1e6).toFixed(1)}`:''} MB`);
+    if(d.stage)say(d.stage+' …');
+    if(d.error)end(d.error,true);
+    if(d.model){const k=list(d.model,true),p=d.model.problems.length;
+      if(!k)return end(`${n} files read${p?`, ${p} errors`:''}. There is no behavior with steps in this model: no use case, action or state machine with more than one block.${p?' First error: '+d.model.problems[0]:''}`,true);
+      end(`${d.model.model}: ${n} files, ${k} behaviors${p?`, ${p} errors (see Parser messages)`:''}.`);
+      $('pick').selectedIndex=0;stop();start($('pick').value);home();draw();$('pick').scrollIntoView({block:'nearest'});if(want){const q=want;want=null;if(!showTest(q))say(`This model has no test named ${q}.`,true)}}};
+  worker.postMessage({name,files});
+}
+async function take(fl){
+  const all=[...fl].filter(f=>/\.sysml$/i.test(f.name));if(!all.length)return say('Choose files that end in .sysml.',true);
+  const files={};for(const f of all)files[f.path||f.webkitRelativePath||f.name]=await f.text();
+  const first=Object.keys(files)[0];read(first.includes('/')?first.split('/')[0]:all.length===1?all[0].name:'Your model',files);
+}
+$('files').onclick=()=>$('f1').click();$('folder').onclick=()=>$('f2').click();if(!('webkitdirectory'in $('f2'))||/iPhone|iPad|Android/.test(navigator.userAgent))$('folder').hidden=true;
+['f1','f2'].forEach(i=>$(i).onchange=e=>{take(e.target.files);e.target.value=''});
+addEventListener('dragover',e=>{e.preventDefault();document.body.classList.add('drop')});addEventListener('dragleave',e=>{if(!e.relatedTarget)document.body.classList.remove('drop')});
+addEventListener('drop',async e=>{e.preventDefault();document.body.classList.remove('drop');
+  const out=[],walk=async(x,p)=>{if(x.isFile){const f=await new Promise((a,b)=>x.file(a,b));f.path=p+f.name;out.push(f)}else{const r=x.createReader();for(;;){const l=await new Promise((a,b)=>r.readEntries(a,b));if(!l.length)break;for(const y of l)await walk(y,p+x.name+'/')}}};
+  const es=[...e.dataTransfer.items].map(i=>i.webkitGetAsEntry?.()).filter(Boolean);for(const x of es)await walk(x,'');take(out)});
+$('hub').onclick=()=>{$('hubform').hidden=!$('hubform').hidden;if(!$('hubform').hidden)$('repo').focus()};
+async function github(u){
+  const m=/^(?:https?:\/\/)?(?:www\.)?(?:github\.com\/)?([\w.-]+)\/([\w.-]+?)(?:\.git)?(?:\/(?:tree|blob)\/([^/]+)\/?(.*))?\/?$/.exec(u.trim());
+  if(!m)return say('That is not a GitHub address. Example: https://github.com/owner/repository',true);
+  const[,o,r,ref='HEAD',dir='']=m,sub=decodeURIComponent(dir);say('Asking GitHub …');
+  try{
+    const a=await fetch(`https://api.github.com/repos/${o}/${r}/git/trees/${ref}?recursive=1`);
+    if(!a.ok)return say(a.status===404?'GitHub has no public repository at that address.':a.status===403?'GitHub allows only a few requests per hour without sign-in. Try later, or download the files and open them.':`GitHub answered ${a.status}.`,true);
+    const list=(await a.json()).tree.filter(x=>x.type==='blob'&&/\.sysml$/i.test(x.path)&&!skip.some(s=>x.path.toLowerCase().endsWith(s))&&(!sub||x.path===sub||x.path.startsWith(sub.replace(/\/$/,'')+'/')));
+    if(list.length>400)return say(`${list.length} files are too many. Give the address of a folder.`,true);
+    const files={};let k=0;await Promise.all(list.map(async x=>{const f=await fetch(`https://raw.githubusercontent.com/${o}/${r}/${ref}/${x.path.split('/').map(encodeURIComponent).join('/')}`);if(!f.ok)throw 0;files[x.path]=await f.text();say(`Downloading file ${++k} of ${list.length} …`)}));
+    read(sub?short(sub.replace(/\//g,'::')):r,Object.fromEntries(Object.entries(files).sort()));
+  }catch{say('GitHub cannot be reached from this page. Download the files and use Open files.',true)}
+}
+$('hubform').onsubmit=e=>{e.preventDefault();github($('repo').value)};
+// ---- first look
+(async()=>{
+  try{const r=await fetch('examples/examples.json');(await r.json()).forEach(m=>list(m))}catch{say('The examples did not load. This page has to come from a web server, not from a file on disk.',true)}
+  if($('pick').options.length){try{const k=localStorage.getItem('sysml-debugger');if(k&&[...$('pick').options].some(o=>o.value===k))$('pick').value=k}catch{}start($('pick').value);home();draw()}
+  const u=new URLSearchParams(location.search);want=u.get('test');skip=(u.get('exclude')||'').toLowerCase().split(',').filter(Boolean);if(u.get('repo'))github(u.get('repo'));else if(want){showTest(want);want=null}
+})();
+}</script></body></html>

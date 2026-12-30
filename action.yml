@@ -1,0 +1,15 @@
+name: SysML v2 behavior tests
+description: Runs the verifications in a SysML v2 model and reports which requirements hold
+inputs:
+  model: { description: Folder with the .sysml files, required: true }
+  exclude: { description: "File endings to leave out, separated by commas", default: "" }
+  fail-on: { description: "failed, or undecided to fail on undecided tests too", default: undecided }
+  debugger: { description: Address of the debugger page for the links, default: "https://gfse.github.io/sysml-debugger/" }
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v4
+      with: { node-version: 22 }
+    - shell: bash
+      env: { MODEL: "${{ inputs.model }}", EXCLUDE: "${{ inputs.exclude }}", FAIL_ON: "${{ inputs.fail-on }}", PAGE: "${{ inputs.debugger }}" }
+      run: node "$GITHUB_ACTION_PATH/tools/test-model.js" "$MODEL" --exclude "$EXCLUDE" --fail-on "$FAIL_ON" --debugger "$PAGE"

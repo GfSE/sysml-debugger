@@ -1,0 +1,8 @@
+SysML v2 debugger
+Copyright 2026 the SysML v2 debugger contributors
+Licensed under the Apache License 2.0 (see LICENSE).
+
+The folder lib/ holds unchanged files of other projects:
+- sysml.wasm.gz (release file sysml-prod.wasm.gz) and sysml-repl.js (docs/assets) from OpenSysML v0.13.0,
+  https://github.com/Open-MBEE/OpenSysML, Copyright Open-MBEE Foundation, Apache License 2.0 (lib/LICENSE-OpenSysML)
+- wasm_exec.js from the Go project as shipped in that release, Copyright The Go Authors, BSD license (lib/LICENSE-Go)

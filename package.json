@@ -1,0 +1,10 @@
+{
+  "name": "sysml-debugger",
+  "private": true,
+  "license": "Apache-2.0",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "test": "node --test test/unit.test.js",
+    "test:compare": "node test/compare.js 300 && node test/compare-states.js 100"
+  }
+}
