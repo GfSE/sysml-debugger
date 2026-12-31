@@ -55,18 +55,29 @@
         this.given(k, `${base}::${name}`, out, problems);
       }
     }
+    // A test gives values. Steps written inside it would be ignored, and the result would be wrong.
+    changes(d) { return d.does || d.all.some(k => (['action', 'state', 'transition', 'use case'].includes(k.kind) && !k.redef) || k.lead.some(l => ['perform', 'exhibit', 'include'].includes(l)) || this.changes(k)); }
     plan(t) {
       const given = {}, problems = [], subject = this.own(t.decl, k => k.kind === 'subject')[0];
-      let by = null;
+      let by = null, thing = null, same = null;
       if (subject) {
-        const type = subject.types[0] && find(this.T, subject.parent, subject.types[0]), same = !type && subject.value && find(this.T, subject.parent, segs(subject.value));
-        const thing = same ? same.decl.types[0] && find(this.T, same.decl.parent, same.decl.types[0]) : type;
+        const type = subject.types[0] && find(this.T, subject.parent, subject.types[0]);
+        same = !type && subject.value && find(this.T, subject.parent, segs(subject.value));
+        thing = same ? same.decl.types[0] && find(this.T, same.decl.parent, same.decl.types[0]) : type;
         by = thing?.decl || null;
-        if (by && same) this.given(same.decl, by.q, given, problems);
+        if (this.changes(subject)) problems.push(`${subject.name} changes the steps of the model inside the test. Put them into the model.`);
         if (by) this.given(subject, by.q, given, problems);
         if (!by) problems.push(`The subject ${subject.name} has no definition the test runner can find.`);
       }
-      const runs = t.runs.map(r => { const b = this.behaviorOf(r); if (b) this.given(r, b, given, problems); else problems.push(`${r.ref || r.name}: no behavior with steps found.`); return b; }).filter(Boolean);
+      const runs = t.runs.map(r => { const b = this.behaviorOf(r); if (b) this.given(r, b, given, problems); if (b && this.changes(r)) problems.push(`${r.ref || r.name} changes the steps of the model inside the test. Put them into the model.`); if (!b) problems.push(`${r.ref || r.name}: no behavior with steps found.`); return b; }).filter(Boolean);
+      if (by) {
+        if (same && same.decl.kind === 'part') by = same.decl;
+        const kinds = this.D.supers(thing.decl);
+        t.runs.forEach((r, i) => {
+          let o = this.T.all.get(runs[i])?.parent; while (o && !o.def && !['package', 'root', 'part'].includes(o.kind)) o = o.parent;
+          if (segs(r.ref || '')[0] !== subject.name && ['part', 'item'].includes(o?.kind) && o !== by && !kinds.has(o)) problems.push(`${r.ref || r.name} runs on ${o.name}, not on the subject ${subject.name}.`);
+        });
+      }
       const verify = t.verify.map(v => {
         const x = v.kind === 'requirement' && v.types.length ? { decl: v } : find(this.T, v.parent, v.ref || v.name);
         const r = x && x.decl === v && v.ref ? find(this.T, t.decl.parent, v.ref) : x;
@@ -74,9 +85,9 @@
         if (!this.D.parts(r.decl).length) problems.push(`${r.decl.name}: the requirement has no condition to compute, only text.`);
         return { req: r.decl.q, line: r.decl.line, by: by?.q || null };
       }).filter(Boolean);
-      return { given, runs, verify, problems };
+      return { given, runs, verify, problems, on: by?.q || null };
     }
-    begin(t, plan, k = 0, before = null) { return this.D.start(plan.runs[k], { given: plan.given, before, test: { name: t.q, verify: plan.verify } }); }
+    begin(t, plan, k = 0, before = null) { return this.D.start(plan.runs[k], { given: plan.given, before, on: plan.on, test: { name: t.q, verify: plan.verify } }); }
 
     run(t) {
       const p = this.plan(t), out = { name: t.name, q: t.q, doc: t.doc, file: t.file, line: t.line, verdict: 'undecided', why: '', steps: 0, values: {} };

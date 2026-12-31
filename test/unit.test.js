@@ -128,6 +128,42 @@ test('the second behavior of a test starts where the first one stopped', async (
   eq((await verdict('verification t { subject r : R { attribute :>> cost := 6; } objective { verify q; } perform r.go; perform action again ::> r.go; }'))[0], 'failed');
 });
 test('the subject can be a part of the model', async () => { eq((await verdict('part low : R { attribute :>> c := 12; } verification t { subject r = low; objective { verify q; } perform r.go; }'))[0], 'failed'); });
+test('a test that changes the steps of the model is undecided, not passed', async () => {
+  const run = b => verdict(`verification t { subject r : R; objective { verify q; } perform r.go { ${b} } }`);
+  for (const b of ['action :>> a { assign r.c := r.c - 30; }', 'assign r.c := 0;', 'action extra { assign r.c := 0; }', 'action :>> a { if true { assign r.c := 0; } }']) {
+    const [v, r] = await run(b); eq([b, v, /changes the steps/.test(r.why)], [b, 'undecided', true]);
+  }
+  eq((await verdict('verification t { subject r : R { action :>> go { action :>> a { assign c := 0; } } } objective { verify q; } perform r.ask { action :>> look { out attribute :>> ok := true; } } }'))[0], 'undecided');
+});
+test('a part that overrides a step is tested with its own step', async () => {
+  const low = 'part low : R { action :>> go { action :>> b { assign c := c - 30; } } }', t = 'verification t { subject r = low; objective { verify q; } perform r.go; }';
+  eq((await verdict(low + t))[0], 'failed'); eq((await verdict('part other : R;' + low + t))[0] === 'passed', false);
+});
+test('a specialized definition that overrides one step: inherited steps count too', async () => {
+  const t = 'verification t { subject r : D; objective { verify q; } perform r.go; }';
+  // b is overridden and says D::c, a is inherited and says R::c and R::cost: it means the robot under test
+  const D = (a, b) => `part def D :> R { attribute :>> cost := ${a}; action :>> go { action :>> b { assign c := c - ${b}; } } }`;
+  const [v, r] = await verdict(D(5, 1) + t); eq([v, r.values.c], ['passed', '15']);
+  eq((await verdict(D(5, 7) + t))[0], 'failed'); eq((await verdict(D(11, 0) + t))[0], 'failed');
+});
+test('an inherited step uses the values of the special definition', async () => {
+  const m = await model('action def A { attribute c : Real := 20; attribute k : Real := 5; first start; then action a { assign c := c - k; } then action b { assign c := c + 1; } then done; } action def S :> A { attribute :>> k := 7; action :>> a { assign c := c * 2; } }');
+  eq(val(finish(new Debugger(m).start('P::S')), 'c'), '34'); eq(val(finish(new Debugger(m).start('P::A')), 'c'), '16'); // OpenSysML: the same
+});
+test('a statement next to inner steps is a step of its own', async () => {
+  const m = await model('action def A { attribute x : Integer := 1; attribute y : Integer := 2; first start; then action a { assign x := 9; action p { assign y := 5; } } then done; }');
+  const d = finish(new Debugger(m).start('P::A')); eq([val(d, 'x'), val(d, 'y')], ['9', '5']);
+});
+test('a special thing that contains a plain one: not guessed', async () => {
+  const [v] = await verdict('part def D :> R { part buddy : R; action :>> go { action :>> b { assign c := c - 30; } } } verification t { subject r : D; objective { verify q; } perform r.go; }'); eq(v === 'passed', false);
+});
+test('a start value also reaches an inherited behavior of a special subject', async () => {
+  const t = x => `part def D :> R { attribute :>> cost := 1; } part other : R; verification t { subject r : D { ${x} } objective { verify q; } perform r.go; }`;
+  eq((await verdict(t('')))[1].values.c, '20'); 
+});
+test('a test that runs something else than its subject is undecided', async () => {
+  eq((await verdict('part low : R { action :>> go { action :>> b { assign c := 0; } } } verification t { subject r : R; objective { verify q; } perform low.go; }'))[0], 'undecided');
+});
 test('one test does not leak into the next, and more parts in the model do not disturb', async () => {
   const s = 'part one : R; part two : R; verification t1 { subject r : R { attribute :>> cost := 11; } objective { verify q; } perform r.go; } verification t2 { subject r : R; objective { verify q; } perform r.go; }'; eq((await verdict(s, 't1'))[0], 'failed'); eq((await verdict(s, 't2'))[0], 'passed');
 });

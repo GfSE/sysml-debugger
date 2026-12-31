@@ -85,7 +85,9 @@ This is a tool for understanding a model. It is not evidence for safety or certi
 
 - **One behavior at a time.** Signals appear in the log but do not reach other parts.
 - **States:** no parallel regions, no transitions out of an enclosing state. `do` behavior runs once, on entry.
-- **Tests:** no state machines yet, because they need signals.
+- **Tests:** no state machines yet, because they need signals. A test gives values and answers, it does not change steps:
+  a step written inside a `verification` makes the result undecided. Put it into the model, for example into a special robot.
+- **Blocks without an order** and parallel branches run one after another. Another order may give another result.
 - **Expressions:** arithmetic, comparisons, `and or xor not implies`, `if ? else`, `min max abs`, enumerations, common units.
   Anything else is unknown, and the page asks instead of guessing. `while` and `for` loops inside an action are not
   carried out; what they write becomes unknown.

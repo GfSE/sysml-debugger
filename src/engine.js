@@ -50,18 +50,50 @@
       }
       return out;
     }
+    alias(id) { return (this.names ||= new Map()).get(id) || this.names.set(id, this.others(id)).get(id); }
     // given: start values that replace the model's defaults, by feature id. test: { name, verify } while a verification runs.
     // before: the state another behavior of the same test left behind.
-    start(name, { given = {}, test = null, before = null } = {}) {
-      this.S = { frames: {}, next: 1, root: null, log: [], v: before ? { ...before.v } : {}, clock: before?.clock || 0, over: false, bad: [], given, test };
+    start(name, { given = {}, test = null, before = null, on = null } = {}) {
+      this.S = { frames: {}, next: 1, root: null, log: [], v: before ? { ...before.v } : {}, clock: before?.clock || 0, over: false, bad: [], given: {}, test, on: '' };
+      let home = this.T.all.get(name)?.parent; while (home && !home.def && !['part', 'item', 'package', 'root'].includes(home.kind)) home = home.parent;
+      this.S.on = on || (home && ['part', 'item'].includes(home.kind) ? home.q : '') || name;
       this.names = null;
+      for (const k in given) this.S.given[this.ownName(k)] = given[k];
       this.S.root = this.open(name, null, null);
       this.settle(); this.watch();
       return this;
     }
     // ---- values
     scopeOf(q) { for (let s = q; s; s = s.includes('::') ? s.slice(0, s.lastIndexOf('::')) : '') if (this.T.all.has(s)) return this.T.all.get(s); return this.T.top; }
-    ref(scope, path, env) {
+    ref(scope, path, env) { return this.own(this.lookup(scope, path, env)); }
+    // A special robot that overrides one step inherits the others. Those say `Robot::charge` and mean its own charge: one name for both.
+    own(hit) {
+      if (!hit || !this.S.on) return hit;
+      for (const { decl, kinds, twice } of this.heirs()) for (const k of kinds) if (hit.id.startsWith(`${k.q}::`)) {
+        if (twice(k)) return { ...hit, mixed: true }; // it also contains a plain robot: whose charge is meant?
+        return this.along({ decl, id: decl.q }, hit.id.slice(k.q.length + 2).split('::')) || hit;
+      }
+      return hit;
+    }
+    ownName(q) { const h = this.own({ id: q }); return h.mixed ? q : h.id; }
+    // The thing the run is about and the open behaviors, each with what it inherits from.
+    heirs() {
+      const out = [], add = q => {
+        const decl = this.T.all.get(q); if (!decl) return;
+        const x = (this.kin ||= new Map()).get(q) || this.kin.set(q, (() => {
+          const kinds = new Set(), todo = [decl];
+          while (todo.length) { const d = todo.pop(); for (const s of [...d.types, ...d.supers]) { const x = find(this.T, d.parent, s)?.decl; if (x && x !== decl && !kinds.has(x)) { kinds.add(x); todo.push(x); } } }
+          const homes = new Set([decl, ...kinds]), memo = new Map();
+          const inside = k => this.T.list.some(d => d !== decl && !d.def && ['part', 'item'].includes(d.kind) && (() => { let o = d.parent; while (o && !homes.has(o)) o = o.parent; return o; })() && d.types.some(t => { const x = find(this.T, d.parent, t); return x && this.supers(x.decl).has(k); }));
+          return { decl, kinds: [...kinds], twice: k => { if (!memo.has(k)) memo.set(k, inside(k)); return memo.get(k); } };
+        })()).get(q);
+        if (x.kinds.length) out.push(x);
+      };
+      Object.values(this.S.frames).forEach(f => { if (this.T.all.get(f.name)?.def) add(f.name); });
+      add(this.S.on);
+      return out;
+    }
+    lookup(scope, path, env) {
       if (env) {
         if (env.alias?.[path[0]]) { const a = env.alias[path[0]]; if (path.length === 1) return a; const r = this.along(a, path.slice(1)); return r; }
         if (env.self) { const m = member(this.T, env.self, path[0]); if (m) return this.along({ decl: m, id: `${env.self.q}::${path[0]}` }, path.slice(1)); }
@@ -74,11 +106,11 @@
     }
     along(hit, rest) { for (const p of rest) { const m = member(this.T, hit.decl, p); if (!m) return null; hit = { decl: m, id: `${hit.id}::${p}` }; } return hit; }
     value(hit, depth = 0) {
-      if (!hit || depth > 20) return undefined;
+      if (!hit || depth > 20 || (hit = this.own(hit)).mixed) return undefined;
       const { id, decl } = hit, v = this.S.v;
       if (id in v) return v[id] === null ? undefined : v[id];
       // A run on a definition changed this feature. With one part of that kind it is this part; with several nobody knows.
-      if (Object.keys(v).length) for (const o of (this.names ||= new Map()).get(id) || this.names.set(id, this.others(id)).get(id))
+      if (Object.keys(v).length) for (const o of this.alias(id))
         if (o.id in v) return o.sure && v[o.id] !== null ? v[o.id] : undefined;
       const g = this.S.given;
       if (id in g) return g[id];
@@ -100,10 +132,10 @@
     set(scope, path, val) {
       const hit = this.ref(this.scopeOf(scope), root.Reader.segs(path));
       if (!hit) return false;
-      this.S.v[hit.id] = val === undefined ? null : val;
+      this.S.v[hit.id] = val === undefined || hit.mixed ? null : val;
       return true;
     }
-    clear(prefix) { for (const k in this.S.v) if (k.startsWith(prefix + '::')) delete this.S.v[k]; }
+    clear(prefix) { prefix = this.ownName(prefix); for (const k in this.S.v) if (k.startsWith(prefix + '::')) delete this.S.v[k]; }
     carry(list, f, scope) {
       for (const s of list || []) {
         const at = s.scope || scope;
@@ -216,7 +248,7 @@
           if (fr.parent == null) { S.over = true; continue; }
           const { parent, node, name } = fr, v = this.node(parent, node);
           // results of a performed definition become features of the block that performed it
-          if (v.scope && v.scope !== name) for (const k in S.v) if (k.startsWith(name + '::')) S.v[v.scope + k.slice(name.length)] = S.v[k];
+          if (v.scope && v.scope !== name) { const a = this.ownName(name), b = this.ownName(v.scope); for (const k in S.v) if (k.startsWith(a + '::')) S.v[b + k.slice(a.length)] = S.v[k]; }
           this.drop(fr.id); changed = true;
           if (this.behavior(parent).kind === 'state') continue;
           S.frames[parent].inner = { ...S.frames[parent].inner, [node]: true };

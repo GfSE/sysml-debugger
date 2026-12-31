@@ -10,6 +10,9 @@
     'then assert assume require satisfy perform exhibit include verify event entry do exit use not').split(' '));
   const STOP = new Set('first if else accept send assign merge decide join fork while loop for until return import alias comment doc connect bind flow message succession dependency expose render about terminate rep language'.split(' '));
 
+  // Statements that say what a behavior does. The tree keeps only that there is one.
+  const STEP = new Set('first if else accept send assign merge decide join fork while loop for until bind flow message succession terminate'.split(' '));
+
   function tokens(text) {
     const out = [], re = /\/\*[\s\S]*?\*\/|\/\/[^\n]*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[A-Za-z_][\w]*|\d+(?:\.\d+)?(?:[eE][-+]?\d+)?|:>>|::>|:>|::|:=|===|!==|==|!=|<=|>=|\*\*|->|\S/g;
     let m, line = 1, at = 0;
@@ -97,7 +100,7 @@
     }
     function add(buf, parent, text, file) {
       const d = head(buf, text, file);
-      if (!d) return null;
+      if (!d) { const x = buf.find(x => !LEAD.has(x.s)); if (x && STEP.has(x.s)) parent.does = true; return null; }
       if (d.import != null) { parent.imports.push(d.import); return null; }
       if (parent.kind === 'enum' && !d.kind) d.kind = 'enum';
       return declare(parent, d);
@@ -227,7 +230,7 @@
       const b = B[q] = { name: q, kind: 'action', doc: docOf(q), nodes: [], edges: [] };
       if (T.all.get(q)?.kind === 'use case') b.kind2 = 'use case';
       for (const n of g.nodes) {
-        const node = { id: n.id, kind: n.kind === 'action usage' ? 'action' : n.kind, name: n.name || '', scope: n.scope || '', into: [], run: statements(n.body), ...where(n.span) };
+        const node = { id: n.id, kind: n.kind === 'action usage' || n.body?.length ? 'action' : n.kind, name: n.name || (n.body?.length ? [n.body[0].kind, n.body[0].chain?.text || n.body[0].name].filter(Boolean).join(' ') : ''), scope: n.scope || '', into: [], run: statements(n.body), ...where(n.span) };
         const sub = n.subflow?.graph;
         if (sub?.nodes?.length) { await action(n.scope, sub); node.into.push(n.scope); }
         else if (node.kind === 'action') {
